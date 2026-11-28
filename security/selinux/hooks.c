@@ -3826,6 +3826,11 @@ static int file_map_prot_check(struct file *file, unsigned long prot, int shared
 		rc = avc_has_perm(&selinux_state,
 				  sid, sid, SECCLASS_PROCESS,
 				  PROCESS__EXECMEM, NULL);
+#ifdef CONFIG_KSU_SUSFS
+		pr_info("KSUDBG execmem uid=%u comm=%s sid=%u rc=%d seqno=%u\n",
+			current_uid().val, current->comm, sid, rc,
+			selinux_state.ss->latest_granting);
+#endif
 		if (rc)
 			goto error;
 	}
