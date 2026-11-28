@@ -1461,17 +1461,6 @@ static int string_to_context_struct(struct policydb *pol,
 	if (!typdatum || typdatum->attribute)
 		goto out;
 
-#ifdef CONFIG_KSU_SUSFS
-	/*
-	 * Refuse to resolve a hidden sus type into a context: an app probing
-	 * for a sus context name has to get -EINVAL, exactly as it would for
-	 * a name that does not exist in the policy.  Caller holds
-	 * rcu_read_lock(), which the _rcu hlist walk inside requires.
-	 */
-	if (unlikely(susfs_is_sus_type_rcu(typdatum->value)))
-		goto out;
-#endif // #ifdef CONFIG_KSU_SUSFS
-
 	ctx->type = typdatum->value;
 
 	rc = mls_context_to_sid(pol, oldc, p, ctx, sidtabp, def_sid);
@@ -1654,7 +1643,21 @@ static int susfs_string_to_context_struct(struct policydb *pol,
 	if (!typdatum || typdatum->attribute)
 		goto out;
 
-
+#ifdef CONFIG_KSU_SUSFS
+	/*
+	 * Hidden sus types are refused here, like upstream does: the lookup of
+	 * a sus context has to fail with -EINVAL, as if the type did not exist.
+	 * Only this susfs copy does that - the stock string_to_context_struct()
+	 * must stay untouched, or every security_context_to_sid() caller
+	 * (KernelSU included) breaks for those types.
+	 */
+	rcu_read_lock();
+	if (unlikely(susfs_is_sus_type_rcu(typdatum->value))) {
+		rcu_read_unlock();
+		goto out;
+	}
+	rcu_read_unlock();
+#endif // #ifdef CONFIG_KSU_SUSFS
 	ctx->type = typdatum->value;
 
 	rc = mls_context_to_sid(pol, oldc, p, ctx, sidtabp, def_sid);
