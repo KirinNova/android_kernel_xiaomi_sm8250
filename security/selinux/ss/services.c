@@ -1215,17 +1215,6 @@ void security_compute_av_user(struct selinux_state *state,
 
 	context_struct_compute_av(policydb, scontext, tcontext, tclass, avd,
 				  NULL);
-#ifdef CONFIG_KSU_SUSFS
-	/*
-	 * Upstream holds rcu_read_lock() across this path; 4.19 takes the
-	 * policy rwlock instead, so open an RCU read section for the hlist
-	 * walk done by susfs_spoof_avd_allowed_rcu().
-	 */
-	rcu_read_lock();
-	susfs_spoof_avd_allowed_rcu(scontext->type, tcontext->type, tclass,
-				    &avd->allowed);
-	rcu_read_unlock();
-#endif // #ifdef CONFIG_KSU_SUSFS
  out:
 	read_unlock(&state->ss->policy_rwlock);
 	return;
