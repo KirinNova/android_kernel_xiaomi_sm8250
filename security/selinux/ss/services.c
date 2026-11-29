@@ -1742,6 +1742,25 @@ int susfs_security_context_to_sid_force(struct selinux_state *state,
 						  sid, SECSID_NULL, GFP_KERNEL, 1);
 }
 
+#ifdef CONFIG_KSU_SUSFS
+void *susfs_pristine_policy;
+size_t susfs_pristine_policy_len;
+
+static void susfs_cache_pristine_policy(struct selinux_state *state)
+{
+	void *data = NULL;
+	size_t len = 0;
+
+	if (susfs_pristine_policy)
+		return;
+	if (security_read_policy(state, &data, &len))
+		return;
+	susfs_pristine_policy = data;
+	susfs_pristine_policy_len = len;
+	pr_info("susfs: cached pristine policy (%zu bytes)\n", len);
+}
+#endif // #ifdef CONFIG_KSU_SUSFS
+
 int susfs_security_context_str_to_sid(struct selinux_state *state,
 				     const char *scontext, u32 *sid, gfp_t gfp)
 {
@@ -2444,6 +2463,9 @@ int security_load_policy(struct selinux_state *state, void *data, size_t len)
 		selinux_mark_initialized(state);
 		seqno = ++state->ss->latest_granting;
 		selinux_complete_init();
+#ifdef CONFIG_KSU_SUSFS
+		susfs_cache_pristine_policy(state);
+#endif
 		avc_ss_reset(state->avc, seqno);
 		selnl_notify_policyload(seqno);
 		selinux_status_update_policyload(state, seqno);

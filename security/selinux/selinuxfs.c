@@ -59,6 +59,8 @@ extern void susfs_security_compute_av_user(struct selinux_state *state,
 				u32 ssid, u32 tsid, u16 tclass,
 				struct av_decision *avd);
 extern struct static_key_false fake_status_initialize_key;
+extern void *susfs_pristine_policy;
+extern size_t susfs_pristine_policy_len;
 #endif
 
 enum sel_inos {
@@ -456,15 +458,27 @@ static int sel_open_policy(struct inode *inode, struct file *filp)
 	if (!plm)
 		goto err;
 
-	if (i_size_read(inode) != security_policydb_len(state)) {
-		inode_lock(inode);
-		i_size_write(inode, security_policydb_len(state));
-		inode_unlock(inode);
+#ifdef CONFIG_KSU_SUSFS
+	if (current_uid().val >= 10000 && susfs_pristine_policy) {
+		plm->data = kmemdup(susfs_pristine_policy, susfs_pristine_policy_len,
+				    GFP_KERNEL);
+		rc = plm->data ? 0 : -ENOMEM;
+		if (rc)
+			goto err;
+		plm->len = susfs_pristine_policy_len;
+	} else
+#endif
+	{
+		rc = security_read_policy(state, &plm->data, &plm->len);
+		if (rc)
+			goto err;
 	}
 
-	rc = security_read_policy(state, &plm->data, &plm->len);
-	if (rc)
-		goto err;
+	if (i_size_read(inode) != plm->len) {
+		inode_lock(inode);
+		i_size_write(inode, plm->len);
+		inode_unlock(inode);
+	}
 
 	fsi->policy_opened = 1;
 
