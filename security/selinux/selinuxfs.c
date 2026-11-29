@@ -259,7 +259,17 @@ static int sel_open_handle_status(struct inode *inode, struct file *filp)
 
 #ifdef CONFIG_KSU_SUSFS
 	if (likely(current_uid().val >= 10000 && ksu_selinux_hide_running)) {
-		void *data = fake_status;
+		void *data;
+
+		/*
+		 * susfs commit 9f490819: fake_status has to be read under
+		 * status_lock.  Unlocked, an app racing with
+		 * initialize_fake_status() can read NULL and fall through to
+		 * the real status page, which exposes policyload/sequence.
+		 */
+		mutex_lock(&fsi->state->ss->status_lock);
+		data = fake_status;
+		mutex_unlock(&fsi->state->ss->status_lock);
 
 		if (data) {
 			filp->private_data = data;
