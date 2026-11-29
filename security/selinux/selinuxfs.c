@@ -50,14 +50,14 @@ extern bool ksu_selinux_hide_running;
 extern bool ksu_selinux_hide_enabled;
 extern struct page *fake_status;
 extern void initialize_fake_status(void);
-/* defined in drivers/kernelsu/feature/selinux_hide.c */
-extern ssize_t my_write_context(struct file *file, char *buf, size_t size);
-extern ssize_t my_write_access(struct file *file, char *buf, size_t size);
 /* susfs in-kernel helpers, see kernel_patches/50_add_susfs_in_gki-android13-5.10.patch */
 extern int susfs_security_context_to_sid(struct selinux_state *state,
 				const char *scontext, u32 scontext_len, u32 *sid, gfp_t gfp);
 extern int susfs_security_context_str_to_sid(struct selinux_state *state,
 				const char *scontext, u32 *sid, gfp_t gfp);
+extern void susfs_security_compute_av_user(struct selinux_state *state,
+				u32 ssid, u32 tsid, u16 tclass,
+				struct av_decision *avd);
 extern struct static_key_false fake_status_initialize_key;
 #endif
 
@@ -730,7 +730,7 @@ static ssize_t handle_sel_write_context(struct file *file, char *buf, size_t siz
 	// apply to all app uids
 	if (likely(current_uid().val < 10000 || !ksu_selinux_hide_running))
 		return sel_write_context(file, buf, size);
-	return my_write_context(file, buf, size);
+	return susfs_sel_write_context(file, buf, size);
 }
 #endif // #ifdef CONFIG_KSU_SUSFS
 
@@ -1019,7 +1019,7 @@ static ssize_t susfs_sel_write_access(struct file *file, char *buf, size_t size)
 	if (length)
 		goto out;
 
-	security_compute_av_user(state, ssid, tsid, tclass, &avd);
+	susfs_security_compute_av_user(state, ssid, tsid, tclass, &avd);
 
 	length = scnprintf(buf, SIMPLE_TRANSACTION_LIMIT,
 			  "%x %x %x %x %u %x",
@@ -1032,30 +1032,12 @@ out:
 	return length;
 }
 
-/*
- * Current BakaSU moved selinux_hide into the kernel and no longer exports
- * these; fall back to the in-kernel susfs handlers (see
- * kernel_patches/50_add_susfs_in_gki-android13-5.10.patch).  A KernelSU build
- * that does export them (HyperSU does) overrides these weak definitions at
- * link time.
- */
-__weak ssize_t my_write_context(struct file *file, char *buf, size_t size)
-{
-	return susfs_sel_write_context(file, buf, size);
-}
-
-__weak ssize_t my_write_access(struct file *file, char *buf, size_t size)
-{
-	return susfs_sel_write_access(file, buf, size);
-}
-#endif // #ifdef CONFIG_KSU_SUSFS
-#ifdef CONFIG_KSU_SUSFS
 static ssize_t handle_sel_write_access(struct file *file, char *buf, size_t size)
 {
 	// apply to all app uids
 	if (likely(current_uid().val < 10000 || !ksu_selinux_hide_running))
 		return sel_write_access(file, buf, size);
-	return my_write_access(file, buf, size);
+	return susfs_sel_write_access(file, buf, size);
 }
 #endif // #ifdef CONFIG_KSU_SUSFS
 

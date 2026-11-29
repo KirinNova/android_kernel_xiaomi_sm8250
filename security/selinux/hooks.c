@@ -6635,18 +6635,7 @@ abort_change:
 }
 
 #ifdef CONFIG_KSU_SUSFS
-extern int my_setprocattr(const char *name, void *value, size_t size);
 static int susfs_selinux_setprocattr(const char *name, void *value, size_t size);
-
-/*
- * Current BakaSU moved selinux_hide into the kernel and no longer exports
- * this; fall back to the in-kernel susfs copy.  HyperSU still exports it and
- * overrides this weak definition at link time.
- */
-__weak int my_setprocattr(const char *name, void *value, size_t size)
-{
-	return susfs_selinux_setprocattr(name, value, size);
-}
 
 static int susfs_selinux_setprocattr(const char *name, void *value, size_t size)
 {
@@ -6796,7 +6785,7 @@ static int handle_selinux_setprocattr(const char *name, void *value, size_t size
 	if (likely(!strcmp(name, "current") &&
 		   current_uid().val >= 10000 &&
 		   ksu_selinux_hide_running))
-		return my_setprocattr(name, value, size);
+		return susfs_selinux_setprocattr(name, value, size);
 	return selinux_setprocattr(name, value, size);
 }
 #endif // #ifdef CONFIG_KSU_SUSFS
