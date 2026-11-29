@@ -1817,9 +1817,12 @@ void susfs_security_compute_av_user(struct selinux_state *state,
 	context_struct_compute_av(policydb, scontext, tcontext, tclass, avd,
 				  NULL);
 	rcu_read_lock();
-	susfs_spoof_avd_allowed_rcu(scontext->type, tcontext->type, tclass,
+	susfs_spoof_avd_allowed_r
+cu(scontext->type, tcontext->type, tclass,
 				    &avd->allowed);
 	rcu_read_unlock();
+	/* stock answers this query with seqno 1; a growing counter is a tell */
+	avd->seqno = 1;
 out:
 	read_unlock(&state->ss->policy_rwlock);
 	return;
