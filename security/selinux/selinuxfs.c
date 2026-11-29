@@ -44,6 +44,7 @@
 #include "security.h"
 #include "objsec.h"
 #include "conditional.h"
+#include "ss/services.h"
 
 #ifdef CONFIG_KSU_SUSFS
 extern bool ksu_selinux_hide_running;
