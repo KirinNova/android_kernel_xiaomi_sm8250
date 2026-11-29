@@ -54,6 +54,10 @@
 #include <net/netlabel.h>
 #ifdef CONFIG_KSU_SUSFS
 #include <linux/susfs.h>
+
+#ifdef CONFIG_KSU_SUSFS
+extern bool susfs_is_current_ksu_domain(void);
+#endif
 #endif // #ifdef CONFIG_KSU_SUSFS
 
 #include "flask.h"
@@ -1211,17 +1215,6 @@ void security_compute_av_user(struct selinux_state *state,
 
 	context_struct_compute_av(policydb, scontext, tcontext, tclass, avd,
 				  NULL);
-#ifdef CONFIG_KSU_SUSFS
-	/*
-	 * Upstream holds rcu_read_lock() across this path; 4.19 takes the
-	 * policy rwlock instead, so open an RCU read section for the hlist
-	 * walk done by susfs_spoof_avd_allowed_rcu().
-	 */
-	rcu_read_lock();
-	susfs_spoof_avd_allowed_rcu(scontext->type, tcontext->type, tclass,
-				    &avd->allowed);
-	rcu_read_unlock();
-#endif // #ifdef CONFIG_KSU_SUSFS
  out:
 	read_unlock(&state->ss->policy_rwlock);
 	return;
@@ -1457,17 +1450,6 @@ static int string_to_context_struct(struct policydb *pol,
 	if (!typdatum || typdatum->attribute)
 		goto out;
 
-#ifdef CONFIG_KSU_SUSFS
-	/*
-	 * Refuse to resolve a hidden sus type into a context: an app probing
-	 * for a sus context name has to get -EINVAL, exactly as it would for
-	 * a name that does not exist in the policy.  Caller holds
-	 * rcu_read_lock(), which the _rcu hlist walk inside requires.
-	 */
-	if (unlikely(susfs_is_sus_type_rcu(typdatum->value)))
-		goto out;
-#endif // #ifdef CONFIG_KSU_SUSFS
-
 	ctx->type = typdatum->value;
 
 	rc = mls_context_to_sid(pol, oldc, p, ctx, sidtabp, def_sid);
@@ -1650,7 +1632,21 @@ static int susfs_string_to_context_struct(struct policydb *pol,
 	if (!typdatum || typdatum->attribute)
 		goto out;
 
-
+#ifdef CONFIG_KSU_SUSFS
+	/*
+	 * Hidden sus types are refused here, like upstream does: the lookup of
+	 * a sus context has to fail with -EINVAL, as if the type did not exist.
+	 * Only this susfs copy does that - the stock string_to_context_struct()
+	 * must stay untouched, or every security_context_to_sid() caller
+	 * (KernelSU included) breaks for those types.
+	 */
+	rcu_read_lock();
+	if (unlikely(susfs_is_sus_type_rcu(typdatum->value))) {
+		rcu_read_unlock();
+		goto out;
+	}
+	rcu_read_unlock();
+#endif // #ifdef CONFIG_KSU_SUSFS
 	ctx->type = typdatum->value;
 
 	rc = mls_context_to_sid(pol, oldc, p, ctx, sidtabp, def_sid);
@@ -1744,6 +1740,73 @@ int susfs_security_context_to_sid_force(struct selinux_state *state,
 {
 	return susfs_security_context_to_sid_core(state, scontext, scontext_len,
 						  sid, SECSID_NULL, GFP_KERNEL, 1);
+}
+
+int susfs_security_context_str_to_sid(struct selinux_state *state,
+				     const char *scontext, u32 *sid, gfp_t gfp)
+{
+	return susfs_security_context_to_sid(state, scontext, strlen(scontext),
+					     sid, gfp);
+}
+
+int susfs_security_context_to_sid_default(struct selinux_state *state,
+					  const char *scontext, u32 scontext_len,
+					  u32 *sid, u32 def_sid, gfp_t gfp_flags)
+{
+	return susfs_security_context_to_sid_core(state, scontext, scontext_len,
+						  sid, def_sid, gfp_flags, 1);
+}
+
+void susfs_security_compute_av_user(struct selinux_state *state,
+				    u32 ssid, u32 tsid, u16 tclass,
+				    struct av_decision *avd)
+{
+	struct policydb *policydb;
+	struct sidtab *sidtab;
+	struct context *scontext = NULL, *tcontext = NULL;
+
+	read_lock(&state->ss->policy_rwlock);
+	avd_init(state, avd);
+	if (!selinux_initialized(state))
+		goto allow;
+
+	policydb = &state->ss->policydb;
+	sidtab = state->ss->sidtab;
+
+	scontext = sidtab_search(sidtab, ssid);
+	if (!scontext) {
+		pr_err("SELinux: %s:  unrecognized SID %d\n", __func__, ssid);
+		goto out;
+	}
+
+	/* permissive domain? */
+	if (ebitmap_get_bit(&policydb->permissive_map, scontext->type))
+		avd->flags |= AVD_FLAGS_PERMISSIVE;
+
+	tcontext = sidtab_search(sidtab, tsid);
+	if (!tcontext) {
+		pr_err("SELinux: %s:  unrecognized SID %d\n", __func__, tsid);
+		goto out;
+	}
+
+	if (unlikely(!tclass)) {
+		if (policydb->allow_unknown)
+			goto allow;
+		goto out;
+	}
+
+	context_struct_compute_av(policydb, scontext, tcontext, tclass, avd,
+				  NULL);
+	rcu_read_lock();
+	susfs_spoof_avd_allowed_rcu(scontext->type, tcontext->type, tclass,
+				    &avd->allowed);
+	rcu_read_unlock();
+out:
+	read_unlock(&state->ss->policy_rwlock);
+	return;
+allow:
+	avd->allowed = 0xffffffff;
+	goto out;
 }
 #endif // #ifdef CONFIG_KSU_SUSFS
 
@@ -2453,7 +2516,16 @@ int security_load_policy(struct selinux_state *state, void *data, size_t len)
 	oldmapping = state->ss->map.mapping;
 	state->ss->map.mapping = newmap.mapping;
 	state->ss->map.size = newmap.size;
+#ifdef CONFIG_KSU_SUSFS
+	if (susfs_is_current_ksu_domain()) {
+		seqno = state->ss->latest_granting;
+		goto bypass_orig;
+	}
+#endif
 	seqno = ++state->ss->latest_granting;
+#ifdef CONFIG_KSU_SUSFS
+bypass_orig:
+#endif
 	write_unlock_irq(&state->ss->policy_rwlock);
 
 	/* Free the old policydb and SID table. */
@@ -3133,7 +3205,16 @@ int security_set_bools(struct selinux_state *state, int len, int *values)
 			goto out;
 	}
 
+#ifdef CONFIG_KSU_SUSFS
+	if (susfs_is_current_ksu_domain()) {
+		seqno = state->ss->latest_granting;
+		goto bypass_orig;
+	}
+#endif
 	seqno = ++state->ss->latest_granting;
+#ifdef CONFIG_KSU_SUSFS
+bypass_orig:
+#endif
 	rc = 0;
 out:
 	write_unlock_irq(&state->ss->policy_rwlock);
