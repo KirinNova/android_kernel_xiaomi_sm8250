@@ -94,14 +94,12 @@ void selinux_status_update_setenforce(struct selinux_state *state,
 
 #ifdef CONFIG_KSU_SUSFS
 		/*
-		 * A ksu-domain task also updates this page, so skip the
-		 * sequence counter handshake here to keep the two writers from
-		 * interleaving a half-updated sequence.
+		 * Keep the page as the stock boot left it: a ksu-domain write
+		 * would either bump the sequence or leave it behind the
+		 * policyload counter, and both are visible to any checker that
+		 * reads /sys/fs/selinux/status.
 		 */
 		if (susfs_is_current_ksu_domain()) {
-			smp_wmb();
-			status->enforcing = enforcing;
-			smp_wmb();
 			mutex_unlock(&state->ss->status_lock);
 			return;
 		}
@@ -135,10 +133,6 @@ void selinux_status_update_policyload(struct selinux_state *state,
 
 #ifdef CONFIG_KSU_SUSFS
 		if (susfs_is_current_ksu_domain()) {
-			smp_wmb();
-			status->policyload = seqno;
-			status->deny_unknown = !security_get_allow_unknown(state);
-			smp_wmb();
 			mutex_unlock(&state->ss->status_lock);
 			return;
 		}
