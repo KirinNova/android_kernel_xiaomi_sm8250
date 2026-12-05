@@ -6,7 +6,7 @@ set -eo pipefail
 # so an archive can be traced back to the branch that produced it.
 #   Bakasu  branch -> "Bakasu"
 #   HyperSU branch -> "HyperSU"
-KSU_FLAVOR="HyperSU"
+KSU_FLAVOR="SukiSU Nova"
 
 if [ -z "$1" ]; then
     echo "[!] Error: No device specified."
