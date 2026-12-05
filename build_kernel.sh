@@ -246,7 +246,7 @@ if [ "$ENABLE_KSU" -eq 1 ]; then
     echo " [*] Initializing KernelSU  Setup"
     echo "==========================================="
     echo "[*] Downloading and running KernelSU remote setup script..."
-    curl -LSs "https://raw.githubusercontent.com/HyperSU-Team/HyperSU/main/kernel/setup.sh" | bash
+    curl -LSs https://raw.githubusercontent.com/KirinNova/SukiSU-Nova/main/kernel/setup.sh | bash -s main
     echo "[+] KernelSU setup finished."
 fi
 
