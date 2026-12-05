@@ -382,7 +382,8 @@ build_target() {
         scripts/config --file "${OUT_DIR}/.config" \
             -e KSU \
             -e THREAD_INFO_IN_TASK \
-            -e KSU_SUSFS
+            -e KSU_SUSFS \
+            -e CONFIG_KALLSYMS_ALL
     fi
 
     configure_droidspaces_non_gki "${OUT_DIR}"
