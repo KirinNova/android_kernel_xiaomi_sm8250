@@ -6,7 +6,7 @@ set -eo pipefail
 # so an archive can be traced back to the branch that produced it.
 #   Bakasu  branch -> "Bakasu"
 #   HyperSU branch -> "HyperSU"
-KSU_FLAVOR="Bakasu"
+KSU_FLAVOR="SukiSU Nova"
 
 if [ -z "$1" ]; then
     echo "[!] Error: No device specified."
@@ -246,7 +246,7 @@ if [ "$ENABLE_KSU" -eq 1 ]; then
     echo " [*] Initializing KernelSU  Setup"
     echo "==========================================="
     echo "[*] Downloading and running KernelSU remote setup script..."
-    curl -LSs "https://raw.githubusercontent.com/Baka-SU/BakaSU/main/kernel/setup.sh" | bash
+    curl -LSs https://raw.githubusercontent.com/KirinNova/SukiSU-Nova/main/kernel/setup.sh | bash -s main
     echo "[+] KernelSU setup finished."
 fi
 
@@ -382,7 +382,8 @@ build_target() {
         scripts/config --file "${OUT_DIR}/.config" \
             -e KSU \
             -e THREAD_INFO_IN_TASK \
-            -e KSU_SUSFS
+            -e KSU_SUSFS \
+            -e CONFIG_KALLSYMS_ALL
     fi
 
     configure_droidspaces_non_gki "${OUT_DIR}"
