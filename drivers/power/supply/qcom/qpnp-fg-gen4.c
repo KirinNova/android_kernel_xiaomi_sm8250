@@ -3645,7 +3645,8 @@ static int fg_gen4_validate_soc_scale_mode(struct fg_gen4_chip *chip)
 		vbatt_scale_mv = 3400;
 	else
 		vbatt_scale_mv = chip->dt.vbatt_scale_thr_mv;
-	pr_info("get vbatt_scale_mv = %d, current now = %d\n", vbatt_scale_mv, chip->current_now);
+	fg_dbg(fg, FG_FVSS, "get vbatt_scale_mv = %d, current now = %d\n",
+			vbatt_scale_mv, chip->current_now);
 	if (!chip->soc_scale_mode && fg->charge_status ==
 		POWER_SUPPLY_STATUS_DISCHARGING &&
 		chip->current_now  > 0 &&
@@ -4430,9 +4431,15 @@ static void soc_scale_work(struct work_struct *work)
 	chip->soc_scale_msoc = soc;
 	chip->scale_timer = chip->dt.scale_timer_ms;
 
+	if (soc > 100)
+		soc = 100;
 	fg_dbg(fg, FG_FVSS, "soc: %d last soc: %d msoc_actual: %d\n", soc,
 			chip->prev_soc_scale_msoc, chip->msoc_actual);
-	if ((chip->prev_soc_scale_msoc - chip->msoc_actual) > soc_thr_percent) {
+	if (chip->msoc_actual <= 0 && soc <= 0) {
+		/* Gauge and voltage both say empty: report it now instead of
+		 * ramping down one percent per period. */
+		chip->soc_scale_msoc = 0;
+	} else if ((chip->prev_soc_scale_msoc - chip->msoc_actual) > soc_thr_percent) {
 		/*
 		 * If difference between previous SW calculated SOC and HW SOC
 		 * is higher than SOC threshold, then handle this by
