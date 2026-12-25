@@ -3651,6 +3651,19 @@ static int fg_gen4_validate_soc_scale_mode(struct fg_gen4_chip *chip)
 		POWER_SUPPLY_STATUS_DISCHARGING &&
 		chip->current_now  > 0 &&
 		chip->vbatt_avg < vbatt_scale_mv) {
+		int ocv = 0;
+
+		/*
+		 * The loaded voltage sags under a few amps of draw on an aged
+		 * pack, so it can cross the 3600mV threshold at 50% SOC.  Only
+		 * start the fallback when the rested (OCV) reading agrees;
+		 * otherwise the reported SOC would be torn down on load alone.
+		 */
+		if (!fg_get_sram_prop(fg, FG_SRAM_OCV, &ocv)) {
+			ocv /= 1000;
+			if (ocv >= vbatt_scale_mv)
+				return 0;
+		}
 		rc = fg_gen4_enter_soc_scale(chip);
 		if (rc < 0) {
 			pr_err("Failed to enter SOC scale mode\n");
