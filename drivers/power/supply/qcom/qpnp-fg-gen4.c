@@ -1253,6 +1253,20 @@ static int fg_gen4_get_prop_soc_scale(struct fg_gen4_chip *chip)
 					rc);
 			chip->rapid_soc_dec_en = false;
 			rc = 0;
+			{
+				int msoc;
+
+				/*
+				 * The smoothed SOC was bypassed while the rapid
+				 * path was reporting the raw gauge value; resync
+				 * it so the displayed percentage does not jump
+				 * back up to the stale number.
+				 */
+				if (!fg_get_msoc(fg, &msoc)) {
+					fg->param.batt_soc = msoc;
+					fg->param.smooth_batt_soc = msoc;
+				}
+			}
 		}
 	}
 
@@ -1262,6 +1276,14 @@ static int fg_gen4_get_prop_soc_scale(struct fg_gen4_chip *chip)
 		fg_dbg(fg, FG_STATUS, "OCV %d recovered, reset vbatt_low\n",
 			ocv);
 		chip->vbatt_low = false;
+		{
+			int msoc;
+
+			if (!fg_get_msoc(fg, &msoc)) {
+				fg->param.batt_soc = msoc;
+				fg->param.smooth_batt_soc = msoc;
+			}
+		}
 		if (batt_psy_initialized(fg))
 			power_supply_changed(fg->batt_psy);
 	}
