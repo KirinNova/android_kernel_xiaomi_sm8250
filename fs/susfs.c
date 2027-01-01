@@ -391,9 +391,13 @@ __attribute__((hot)) bool susfs_is_inode_sus_path(struct inode *inode)
 	uid_t uid = current_uid().val % 100000;
 	struct fuse_inode *fi = NULL;
 
-	if (uid < 10000) {
+	/* Make sure we target user apps only. */
+	if (uid < 10000)
 		return false;
-	}
+
+	/* Make sure root allowed apps can always see the sus paths. */
+	if (!current->seccomp.mode)
+		return false;
 
 	if (!inode->i_mapping) {
 		SUSFS_LOGE("inode->i_mapping is NULL\n");
