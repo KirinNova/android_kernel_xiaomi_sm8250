@@ -3859,6 +3859,26 @@ static irqreturn_t fg_vbatt_low_irq_handler(int irq, void *data)
 	}
 
 	if (vbatt_mv < chip->dt.cutoff_volt_mv) {
+		{
+			int ocv = 0;
+
+			/*
+			 * A heavy load sags the terminal voltage below the cutoff
+			 * while the pack is still half full.  Only treat it as
+			 * empty when the resting (OCV) reading agrees; otherwise
+			 * the rapid-SOC path would drop the UI to 1% and ask the
+			 * user to charge a battery that is at 40%.
+			 */
+			if (!fg_get_sram_prop(fg, FG_SRAM_OCV, &ocv)) {
+				ocv /= 1000;
+				if (ocv >= chip->dt.vbatt_scale_thr_mv) {
+					fg_dbg(fg, FG_IRQ,
+						"load sag: OCV %d >= %d mV, skip low-voltage handling\n",
+						ocv, chip->dt.vbatt_scale_thr_mv);
+					return IRQ_HANDLED;
+				}
+			}
+		}
 		if (chip->dt.rapid_soc_dec_en) {
 			/*
 			 * Set vbat_low debounce window to avoid shutdown in low temperature and high
